@@ -1,0 +1,161 @@
+name: Build Android (Mwana)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  GODOT_VERSION: "4.3"
+
+jobs:
+  android:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Localiser le projet Godot
+        run: |
+          echo "Contenu du dépôt :"
+          ls -la
+          P=$(find . -name project.godot -not -path "./.git/*" | head -n 1)
+          if [ -z "$P" ]; then
+            echo "::error::project.godot introuvable dans le dépôt. Renvoyez project.godot à la racine."
+            exit 1
+          fi
+          PROJ=$(cd "$(dirname "$P")" && pwd)
+          echo "Projet trouvé : $PROJ"
+          echo "PROJ=$PROJ" >> $GITHUB_ENV
+
+      - name: Créer export_presets.cfg s'il manque
+        run: |
+          if [ ! -f "$PROJ/export_presets.cfg" ]; then
+            echo "::warning::export_presets.cfg manquant : création automatique."
+            cat > "$PROJ/export_presets.cfg" <<'PRESET'
+          [preset.0]
+
+          name="Android"
+          platform="Android"
+          runnable=true
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter="data/*.json"
+          exclude_filter=""
+          export_path="build/mwana.apk"
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          encrypt_pck=false
+          encrypt_directory=false
+          script_export_mode=2
+
+          [preset.0.options]
+
+          custom_template/debug=""
+          custom_template/release=""
+          gradle_build/use_gradle_build=false
+          architectures/armeabi-v7a=true
+          architectures/arm64-v8a=true
+          architectures/x86=false
+          architectures/x86_64=false
+          version/code=1
+          version/name="1.0.0"
+          package/unique_name="com.bomoko.mwana"
+          package/name="Mwana"
+          package/signed=true
+          package/app_category=0
+          package/retain_data_on_uninstall=false
+          package/exclude_from_recents=false
+          package/show_in_android_tv=false
+          package/show_in_app_library=true
+          package/show_as_launcher_app=false
+          launcher_icons/main_192x192="res://icon.png"
+          launcher_icons/adaptive_foreground_432x432="res://assets/icon_fg.png"
+          launcher_icons/adaptive_background_432x432="res://assets/icon_bg.png"
+          graphics/opengl_debug=false
+          xr_features/xr_mode=0
+          screen/immersive_mode=true
+          screen/support_small=true
+          screen/support_normal=true
+          screen/support_large=true
+          screen/support_xlarge=true
+          permissions/vibrate=true
+          PRESET
+          fi
+          sed -i 's/^[[:space:]]*//' "$PROJ/export_presets.cfg"
+          head -n 5 "$PROJ/export_presets.cfg"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cache Godot + export templates
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}
+
+      - name: Install Godot + templates
+        run: |
+          BASE=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          if [ ! -f ~/godot/godot ]; then
+            mkdir -p ~/godot && cd ~/godot
+            wget -q $BASE/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+            unzip -q Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+            mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 godot && rm -f *.zip
+          fi
+          T=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          if [ ! -d "$T" ]; then
+            mkdir -p "$T" && cd /tmp
+            wget -q $BASE/Godot_v${GODOT_VERSION}-stable_export_templates.tpz
+            unzip -q Godot_v${GODOT_VERSION}-stable_export_templates.tpz
+            mv templates/* "$T"/
+          fi
+
+      - name: Configure Android SDK paths + debug keystore
+        run: |
+          keytool -genkeypair -keystore ~/debug.keystore -storepass android -alias androiddebugkey \
+            -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          mkdir -p ~/.config/godot
+          for f in editor_settings-4.tres editor_settings-${GODOT_VERSION}.tres; do
+          cat > ~/.config/godot/$f <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$HOME/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+          done
+
+      - name: Import project
+        run: timeout 300 ~/godot/godot --headless --path "$PROJ" --editor --quit || true
+
+      - name: Export APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.KEYSTORE_ALIAS }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/build"
+          OUT="$GITHUB_WORKSPACE/build"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > ~/release.keystore
+            export GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$HOME/release.keystore
+            ~/godot/godot --headless --path "$PROJ" --export-release "Android" "$OUT/mwana-release.apk"
+          else
+            echo "::warning::Aucun keystore configuré : build DEBUG (non publiable)."
+            ~/godot/godot --headless --path "$PROJ" --export-debug "Android" "$OUT/mwana-debug.apk"
+          fi
+          ls -la "$OUT"
+          test -n "$(ls "$OUT"/*.apk 2>/dev/null)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mwana-apk
+          path: build/*.apk
