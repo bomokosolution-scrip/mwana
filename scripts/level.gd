@@ -13,6 +13,7 @@ const Player = preload("res://scripts/player.gd")
 const Enemy = preload("res://scripts/enemy.gd")
 const Pickup = preload("res://scripts/pickup.gd")
 const Pirogue = preload("res://scripts/pirogue.gd")
+const Background = preload("res://scripts/background.gd")
 
 var data: Dictionary = {}
 var grid: Array = []    # Array d'Array de caractères
@@ -228,6 +229,8 @@ func collect(kind: String, node: Node) -> void:
 				finished = true
 				player.set("frozen", true)
 				_sfx("win")
+				var tw := create_tween()
+				tw.tween_property(node, "rise", 1.0, 1.4).set_trans(Tween.TRANS_SINE)
 				won.emit()
 			return
 	collected.emit(kind)
@@ -235,6 +238,10 @@ func collect(kind: String, node: Node) -> void:
 func enemy_killed(_pos: Vector2) -> void:
 	_sfx("stomp")
 	enemy_down.emit()
+
+func time_up() -> void:
+	if not finished and player:
+		player.call("die")
 
 func player_died() -> void:
 	if finished:
@@ -317,72 +324,6 @@ func _draw() -> void:
 					draw_line(Vector2(r.position.x, wy), Vector2(r.end.x, wy), Color("#9FD3E8"), 3.0)
 
 func _background() -> void:
-	var bg := CanvasLayer.new()
-	bg.layer = -10
+	var bg := Background.new()
+	bg.setup(data, h * T)
 	add_child(bg)
-	var sky := Sky2D.new()
-	sky.top = Color(String(data["sky_top"]))
-	sky.bottom = Color(String(data["sky_bottom"]))
-	bg.add_child(sky)
-	var pb := ParallaxBackground.new()
-	add_child(pb)
-	var layers := [[0.15, Color(String(data["far"])), 0], [0.4, Color(String(data["near"])), 1]]
-	for L in layers:
-		var pl := ParallaxLayer.new()
-		pl.motion_scale = Vector2(float(L[0]), 0.1)
-		pl.motion_mirroring = Vector2(2400, 0)
-		pb.add_child(pl)
-		var sk := Skyline.new()
-		sk.col = L[1]
-		sk.variant = int(L[2])
-		sk.ground_y = h * T
-		pl.add_child(sk)
-
-class Sky2D extends Control:
-	var top := Color.SKY_BLUE
-	var bottom := Color.WHITE
-	func _ready() -> void:
-		set_anchors_preset(Control.PRESET_FULL_RECT)
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-	func _draw() -> void:
-		var sz := size
-		var n := 24
-		for i in n:
-			var c := top.lerp(bottom, float(i) / float(n - 1))
-			draw_rect(Rect2(0, sz.y * i / n, sz.x, sz.y / n + 1.0), c)
-		draw_circle(Vector2(sz.x * 0.78, sz.y * 0.28), 60.0, Color(1.0, 0.93, 0.7, 0.9))
-
-class Skyline extends Node2D:
-	var col := Color.BROWN
-	var variant := 0
-	var ground_y := 768.0
-	func _draw() -> void:
-		var rng := RandomNumberGenerator.new()
-		rng.seed = 7 + variant * 31
-		var x := 0.0
-		var win := col.lightened(0.35)
-		while x < 2400.0:
-			var bw := rng.randf_range(90, 180)
-			var bh := rng.randf_range(120, 360) if variant == 0 else rng.randf_range(70, 200)
-			var top := ground_y - bh
-			if rng.randf() < 0.25 and variant == 1:
-				# palmier
-				var cx := x + bw * 0.5
-				draw_line(Vector2(cx, ground_y), Vector2(cx + 10, ground_y - 190), col, 10.0)
-				for k in 6:
-					var a := -PI + k * PI / 5.0
-					draw_line(Vector2(cx + 10, ground_y - 190), Vector2(cx + 10 + cos(a) * 70, ground_y - 190 + sin(a) * 30 + 25), col, 8.0)
-			else:
-				draw_rect(Rect2(x, top, bw - 12, bh + 400), col)
-				if variant == 1:
-					draw_colored_polygon(PackedVector2Array([Vector2(x - 8, top), Vector2(x + bw * 0.5 - 6, top - 28), Vector2(x + bw, top)]), col.darkened(0.15))
-				var wy := top + 22.0
-				while wy < ground_y - 30.0:
-					var wx := x + 14.0
-					while wx < x + bw - 34.0:
-						if rng.randf() < 0.6:
-							draw_rect(Rect2(wx, wy, 14, 18), win)
-						wx += 30.0
-					wy += 40.0
-			x += bw
-		draw_rect(Rect2(0, ground_y, 2400, 600), col.darkened(0.2))

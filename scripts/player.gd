@@ -5,8 +5,9 @@ extends CharacterBody2D
 const SPEED := 430.0
 const ACCEL := 2600.0
 const FRICTION := 3200.0
-const GRAVITY := 2600.0
-const JUMP_V := -1060.0
+const GRAVITY := 3000.0       # gravité normale (chute nerveuse)
+const RISE_GRAVITY := 1550.0  # en montée tant que SAUT est maintenu
+const JUMP_V := -1000.0       # appui long ≈ 5 cases, appui court ≈ 2 cases
 const MAX_FALL := 1400.0
 const SMALL := Vector2(34, 56)
 const BIG := Vector2(40, 78)
@@ -62,7 +63,10 @@ func _physics_process(delta: float) -> void:
 		facing = signf(dir)
 	else:
 		velocity.x = move_toward(velocity.x, 0.0, FRICTION * delta)
-	velocity.y = minf(velocity.y + GRAVITY * delta, MAX_FALL)
+	var g := GRAVITY
+	if velocity.y < 0.0 and not frozen and Input.is_action_pressed("jump"):
+		g = RISE_GRAVITY
+	velocity.y = minf(velocity.y + g * delta, MAX_FALL)
 	coyote = 0.1 if is_on_floor() else coyote - delta
 	if not frozen and Input.is_action_just_pressed("jump"):
 		jump_buf = 0.12
@@ -73,8 +77,8 @@ func _physics_process(delta: float) -> void:
 		jump_buf = 0.0
 		coyote = 0.0
 		_sfx("jump")
-	if Input.is_action_just_released("jump") and velocity.y < -320.0:
-		velocity.y = -320.0
+	if Input.is_action_just_released("jump") and velocity.y < -380.0:
+		velocity.y = -380.0
 	move_and_slide()
 	for i in get_slide_collision_count():
 		var c := get_slide_collision(i)
@@ -109,7 +113,7 @@ func die() -> void:
 		level.player_died()
 
 func bounce() -> void:
-	velocity.y = -680.0
+	velocity.y = -1000.0 if Input.is_action_pressed("jump") else -700.0
 
 # ---------------------------------------------------------------- dessin
 func _draw() -> void:

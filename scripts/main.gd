@@ -24,6 +24,9 @@ var lbl_coins: Label
 var lbl_score: Label
 var lbl_lives: Label
 var lbl_name: Label
+var lbl_time: Label
+var time_left := 300.0
+var hurry := false
 
 var idx := 0
 var lives := 3
@@ -180,6 +183,10 @@ func _start(i: int) -> void:
 	level.connect("died", _on_died)
 	level.connect("won", _on_won)
 	level_time = 0.0
+	time_left = float(levels[i].get("time", 300))
+	hurry = false
+	var mp: AudioStreamPlayer = sfx.get("music")
+	mp.pitch_scale = 1.0
 	playing = true
 	hud.visible = true
 	if touch == null:
@@ -229,6 +236,8 @@ func _build_hud() -> void:
 	lbl_score = _lbl("", 30)
 	lbl_score.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(lbl_score)
+	lbl_time = _lbl("", 30)
+	row.add_child(lbl_time)
 	lbl_lives = _lbl("", 30)
 	row.add_child(lbl_lives)
 	var pause := _btn("II", _pause)
@@ -240,10 +249,28 @@ func _update_hud() -> void:
 	lbl_coins.text = "FC x %d" % coins
 	lbl_score.text = "%d pts" % score
 	lbl_lives.text = "VIES x %d" % lives
+	lbl_time.text = "TEMPS %d" % maxi(0, int(ceil(time_left)))
+	lbl_time.add_theme_color_override("font_color", RED if time_left <= 50.0 else CREAM)
 
 func _process(delta: float) -> void:
-	if playing:
-		level_time += delta
+	if not playing or level == null or bool(level.get("finished")):
+		return
+	level_time += delta
+	var before := int(ceil(time_left))
+	time_left -= delta
+	if int(ceil(time_left)) != before:
+		_update_hud()
+	if time_left <= 50.0 and not hurry:
+		hurry = true
+		_banner("DÉPÊCHE-TOI !")
+		sfx.call("play", "hurry")
+		var mp: AudioStreamPlayer = sfx.get("music")
+		mp.pitch_scale = 1.3
+	if time_left <= 0.0:
+		time_left = 0.0
+		_update_hud()
+		_banner("TEMPS ÉCOULÉ !")
+		level.call("time_up")
 
 # ---------------------------------------------------------------- événements
 func _on_collected(kind: String) -> void:
@@ -285,16 +312,19 @@ func _on_died() -> void:
 
 func _on_won() -> void:
 	playing = false
-	var bonus := maxi(0, 300 - int(level_time)) * 10
+	var secs := maxi(0, int(ceil(time_left)))
+	var bonus := secs * 50
+	var start_score := score
 	score += bonus
-	_update_hud()
+	var tw := create_tween()
+	tw.tween_method(_count_bonus.bind(start_score, secs), 0.0, 1.0, 1.4)
 	var unlocked := int(save.get_value("p", "unlocked", 1))
 	save.set_value("p", "unlocked", maxi(unlocked, mini(idx + 2, levels.size())))
 	_save_best()
 	await get_tree().create_timer(1.2).timeout
 	var box := _new_screen(0.6)
 	box.add_child(_lbl("NIVEAU RÉUSSI !", 72, YELLOW))
-	box.add_child(_lbl("Bonus temps : %d pts" % bonus, 30))
+	box.add_child(_lbl("Temps restant : %d s  =  +%d pts" % [secs, bonus], 30))
 	box.add_child(_lbl("Score : %d pts" % score, 36))
 	if idx + 1 < levels.size():
 		box.add_child(_btn("Niveau suivant", _start.bind(idx + 1)))
@@ -324,3 +354,11 @@ func _resume() -> void:
 func _quit_to_menu() -> void:
 	get_tree().paused = false
 	_title()
+
+func _count_bonus(p: float, start_score: int, secs: int) -> void:
+	var left := int(round(float(secs) * (1.0 - p)))
+	time_left = float(left)
+	lbl_score.text = "%d pts" % (start_score + (secs - left) * 50)
+	lbl_time.text = "TEMPS %d" % left
+	if left % 4 == 0 and left > 0:
+		sfx.call("play", "tick")

@@ -18,6 +18,8 @@ func _ready() -> void:
 	sounds["hurt"] = _sweep(600.0, 150.0, 0.35, 0.3)
 	sounds["break"] = _noise(0.18, 0.35)
 	sounds["win"] = _notes([523.0, 659.0, 784.0, 659.0, 784.0, 1047.0], 0.12, 0.25)
+	sounds["hurry"] = _notes([880.0, 0.0, 880.0, 0.0, 880.0], 0.09, 0.25)
+	sounds["tick"] = _notes([1568.0], 0.03, 0.15)
 	sounds["die"] = _notes([494.0, 466.0, 440.0, 330.0], 0.16, 0.25)
 	for k in 6:
 		var p := AudioStreamPlayer.new()
@@ -86,7 +88,8 @@ func _notes(freqs: Array, dur: float, vol: float) -> AudioStreamWAV:
 		for i in per:
 			ph += f / RATE
 			var env := 1.0 - float(i) / float(per) * 0.7
-			s[k * per + i] = (1.0 if fmod(ph, 1.0) < 0.5 else -1.0) * vol * env
+			var sq := (1.0 if fmod(ph, 1.0) < 0.5 else -1.0) if f > 0.0 else 0.0
+			s[k * per + i] = sq * vol * env
 	return _wav(s)
 
 func _noise(dur: float, vol: float) -> AudioStreamWAV:

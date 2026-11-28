@@ -7,6 +7,7 @@ var t := 0.0
 var base := Vector2.ZERO
 var taken := false
 var popping := false   # pièce qui jaillit d'une caisse (décorative)
+var rise := 0.0        # drapeau : 0 = en bas du mât, 1 = hissé en haut
 
 func setup(lv, k: String, pos: Vector2, pop := false) -> void:
 	level = lv
@@ -22,8 +23,8 @@ func _ready() -> void:
 	var cs := CollisionShape2D.new()
 	var sh := RectangleShape2D.new()
 	if kind == "flag":
-		sh.size = Vector2(30, 340)
-		cs.position = Vector2(0, -170)
+		sh.size = Vector2(40, 360)
+		cs.position = Vector2(0, -180)
 	else:
 		sh.size = Vector2(40, 40)
 	cs.shape = sh
@@ -81,17 +82,46 @@ func _draw() -> void:
 			draw_line(Vector2(-2, -14), Vector2(2, -22), Color("#3E8034"), 4.0)
 			draw_circle(Vector2(3, -8), 3.0, Color("#FF8A7A"))
 		"flag":
-			draw_rect(Rect2(-4, -340, 8, 340), Color("#D0D0D0"))
-			draw_circle(Vector2(0, -344), 8.0, Color("#F7D618"))
-			var y0 := -330.0
-			var fw := 120.0
-			var fh := 80.0
-			var wave := sin(t * 4.0) * 4.0
-			var pts := PackedVector2Array([Vector2(4, y0), Vector2(4 + fw, y0 + wave), Vector2(4 + fw, y0 + fh + wave), Vector2(4, y0 + fh)])
-			draw_colored_polygon(pts, Color("#007FFF"))
-			draw_colored_polygon(PackedVector2Array([Vector2(4, y0 + fh - 18), Vector2(4, y0 + fh), Vector2(4 + 26, y0 + fh), Vector2(4 + fw, y0 + 18 + wave), Vector2(4 + fw, y0 + wave), Vector2(4 + fw - 26, y0 + wave)]), Color("#F7D618"))
-			draw_colored_polygon(PackedVector2Array([Vector2(4, y0 + fh - 10), Vector2(4, y0 + fh), Vector2(4 + 14, y0 + fh), Vector2(4 + fw, y0 + 10 + wave), Vector2(4 + fw, y0 + wave), Vector2(4 + fw - 14, y0 + wave)]), Color("#CE1021"))
-			_star(Vector2(26, y0 + 20), 12.0, Color("#F7D618"))
+			_finish_flag()
+
+func _finish_flag() -> void:
+	# mât + socle
+	draw_rect(Rect2(-22, -18, 44, 18), Color("#8C8C88"))
+	draw_rect(Rect2(-5, -360, 10, 342), Color("#E0E0E0"))
+	draw_circle(Vector2(0, -364), 10.0, Color("#F7D618"))
+	# drapeau de la RDC qui flotte et se hisse
+	var fw := 150.0
+	var fh := 100.0
+	var top := lerpf(-130.0, -352.0, rise)
+	var sky := Color("#007FFF")
+	var yel := Color("#F7D618")
+	var red := Color("#CE1021")
+	var cols := 14
+	for k in cols:
+		var u0 := float(k) / cols
+		var u1 := float(k + 1) / cols
+		var x0 := 5.0 + u0 * fw
+		var x1 := 5.0 + u1 * fw
+		var w0 := sin(t * 5.0 - u0 * 5.0) * 9.0 * u0
+		var w1 := sin(t * 5.0 - u1 * 5.0) * 9.0 * u1
+		var shade := 1.0 - 0.12 * (0.5 + 0.5 * sin(t * 5.0 - u0 * 5.0))
+		var sh := Color(shade, shade, shade)
+		draw_colored_polygon(PackedVector2Array([Vector2(x0, top + w0), Vector2(x1, top + w1), Vector2(x1, top + fh + w1), Vector2(x0, top + fh + w0)]), sky * sh)
+		var c0 := fh * (1.0 - u0)
+		var c1 := fh * (1.0 - u1)
+		for band in [[0.17, yel], [0.11, red]]:
+			var half: float = float(band[0]) * fh
+			var bc: Color = band[1]
+			var a0 := clampf(c0 - half, 0.0, fh)
+			var b0 := clampf(c0 + half, 0.0, fh)
+			var a1 := clampf(c1 - half, 0.0, fh)
+			var b1 := clampf(c1 + half, 0.0, fh)
+			draw_colored_polygon(PackedVector2Array([Vector2(x0, top + w0 + a0), Vector2(x1, top + w1 + a1), Vector2(x1, top + w1 + b1), Vector2(x0, top + w0 + b0)]), bc * sh)
+	var sw := sin(t * 5.0 - 0.75) * 9.0 * 0.15
+	_star(Vector2(5.0 + fw * 0.17, top + fh * 0.24 + sw), fh * 0.16, yel)
+	if rise > 0.99:
+		var f := ThemeDB.fallback_font
+		draw_string(f, Vector2(-70, -390), "MBOTE !", HORIZONTAL_ALIGNMENT_LEFT, -1, 40, Color("#F7D618"))
 
 func _star(c: Vector2, r: float, col: Color) -> void:
 	var poly := PackedVector2Array()
