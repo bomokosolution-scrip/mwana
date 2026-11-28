@@ -312,6 +312,8 @@ func _on_died() -> void:
 
 func _on_won() -> void:
 	playing = false
+	var flag_pts := int(level.get("flag_points"))
+	score += flag_pts
 	var secs := maxi(0, int(ceil(time_left)))
 	var bonus := secs * 50
 	var start_score := score
@@ -321,9 +323,10 @@ func _on_won() -> void:
 	var unlocked := int(save.get_value("p", "unlocked", 1))
 	save.set_value("p", "unlocked", maxi(unlocked, mini(idx + 2, levels.size())))
 	_save_best()
-	await get_tree().create_timer(1.2).timeout
+	await get_tree().create_timer(0.4).timeout
 	var box := _new_screen(0.6)
 	box.add_child(_lbl("NIVEAU RÉUSSI !", 72, YELLOW))
+	box.add_child(_lbl("Drapeau : +%d pts" % flag_pts, 30))
 	box.add_child(_lbl("Temps restant : %d s  =  +%d pts" % [secs, bonus], 30))
 	box.add_child(_lbl("Score : %d pts" % score, 36))
 	if idx + 1 < levels.size():

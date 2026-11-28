@@ -22,6 +22,7 @@ var h := 0
 var player: CharacterBody2D
 var boxes := {}         # Vector2i -> {"body", "kind", "used"}
 var finished := false
+var flag_points := 0
 var c_ground: Color
 var c_top: Color
 var c_brick: Color
@@ -227,17 +228,60 @@ func collect(kind: String, node: Node) -> void:
 		"flag":
 			if not finished:
 				finished = true
-				player.set("frozen", true)
-				_sfx("win")
-				var tw := create_tween()
-				tw.tween_property(node, "rise", 1.0, 1.4).set_trans(Tween.TRANS_SINE)
-				won.emit()
+				_flag_sequence(node as Node2D)
 			return
 	collected.emit(kind)
 
 func enemy_killed(_pos: Vector2) -> void:
 	_sfx("stomp")
 	enemy_down.emit()
+
+## Comme dans Mario : plus Mwana attrape le mât haut, plus il gagne de points.
+## Il glisse jusqu'en bas pendant que le drapeau descend, puis repart à pied.
+func _flag_sequence(flag: Node2D) -> void:
+	var ground := flag.position.y
+	var height := ground - player.position.y
+	var pts := 100
+	if height > 480.0:
+		pts = 5000
+	elif height > 360.0:
+		pts = 2000
+	elif height > 240.0:
+		pts = 800
+	elif height > 120.0:
+		pts = 400
+	flag_points = pts
+	player.set("frozen", true)
+	player.set("pole", true)
+	player.set("facing", 1.0)
+	player.position.x = flag.position.x - 16.0
+	player.velocity = Vector2.ZERO
+	_sfx("win")
+	_score_popup("+%d" % pts, player.position + Vector2(40, -80))
+	var slide := clampf(height / 480.0, 0.25, 1.4)
+	var tw := create_tween()
+	tw.tween_property(flag, "drop", 1.0, slide)
+	await get_tree().create_timer(slide + 0.15).timeout
+	player.set("pole", false)
+	player.position.x += 34.0
+	player.set("auto_walk", true)
+	await get_tree().create_timer(1.6).timeout
+	won.emit()
+
+func _score_popup(text: String, pos: Vector2) -> void:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 40)
+	l.add_theme_color_override("font_color", Color("#F7D618"))
+	l.add_theme_color_override("font_outline_color", Color("#14100C"))
+	l.add_theme_constant_override("outline_size", 8)
+	l.position = pos
+	l.z_index = 50
+	add_child(l)
+	var tw := create_tween()
+	tw.tween_property(l, "position", pos + Vector2(0, -90), 1.2)
+	tw.parallel().tween_property(l, "modulate:a", 0.0, 1.2)
+	tw.tween_callback(l.queue_free)
 
 func time_up() -> void:
 	if not finished and player:

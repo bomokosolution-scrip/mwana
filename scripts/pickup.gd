@@ -7,7 +7,8 @@ var t := 0.0
 var base := Vector2.ZERO
 var taken := false
 var popping := false   # pièce qui jaillit d'une caisse (décorative)
-var rise := 0.0        # drapeau : 0 = en bas du mât, 1 = hissé en haut
+var drop := 0.0        # drapeau : 0 = en haut du mât, 1 = descendu en bas
+const POLE_H := 576.0  # 9 cases : impossible à sauter par-dessus
 
 func setup(lv, k: String, pos: Vector2, pop := false) -> void:
 	level = lv
@@ -23,8 +24,9 @@ func _ready() -> void:
 	var cs := CollisionShape2D.new()
 	var sh := RectangleShape2D.new()
 	if kind == "flag":
-		sh.size = Vector2(40, 360)
-		cs.position = Vector2(0, -180)
+		# zone de contact sur toute la hauteur (même au-dessus du mât)
+		sh.size = Vector2(36, 3000)
+		cs.position = Vector2(0, -1500)
 	else:
 		sh.size = Vector2(40, 40)
 	cs.shape = sh
@@ -86,13 +88,14 @@ func _draw() -> void:
 
 func _finish_flag() -> void:
 	# mât + socle
-	draw_rect(Rect2(-22, -18, 44, 18), Color("#8C8C88"))
-	draw_rect(Rect2(-5, -360, 10, 342), Color("#E0E0E0"))
-	draw_circle(Vector2(0, -364), 10.0, Color("#F7D618"))
+	draw_rect(Rect2(-30, -30, 60, 30), Color("#8C8C88"))
+	draw_rect(Rect2(-30, -30, 60, 30), Color("#5E5E5A"), false, 3.0)
+	draw_rect(Rect2(-5, -POLE_H, 10, POLE_H - 30), Color("#E0E0E0"))
+	draw_circle(Vector2(0, -POLE_H - 4), 12.0, Color("#F7D618"))
 	# drapeau de la RDC qui flotte et se hisse
 	var fw := 150.0
 	var fh := 100.0
-	var top := lerpf(-130.0, -352.0, rise)
+	var top := lerpf(-POLE_H + 12.0, -140.0, drop)
 	var sky := Color("#007FFF")
 	var yel := Color("#F7D618")
 	var red := Color("#CE1021")
@@ -119,9 +122,9 @@ func _finish_flag() -> void:
 			draw_colored_polygon(PackedVector2Array([Vector2(x0, top + w0 + a0), Vector2(x1, top + w1 + a1), Vector2(x1, top + w1 + b1), Vector2(x0, top + w0 + b0)]), bc * sh)
 	var sw := sin(t * 5.0 - 0.75) * 9.0 * 0.15
 	_star(Vector2(5.0 + fw * 0.17, top + fh * 0.24 + sw), fh * 0.16, yel)
-	if rise > 0.99:
+	if drop > 0.99:
 		var f := ThemeDB.fallback_font
-		draw_string(f, Vector2(-70, -390), "MBOTE !", HORIZONTAL_ALIGNMENT_LEFT, -1, 40, Color("#F7D618"))
+		draw_string(f, Vector2(-70, -POLE_H - 30), "MBOTE !", HORIZONTAL_ALIGNMENT_LEFT, -1, 44, Color("#F7D618"))
 
 func _star(c: Vector2, r: float, col: Color) -> void:
 	var poly := PackedVector2Array()

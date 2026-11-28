@@ -23,6 +23,8 @@ var anim_t := 0.0
 var dead := false
 var frozen := false
 var bump_cd := 0.0
+var pole := false        # glisse le long du mât d'arrivée
+var auto_walk := false   # marche seul après le drapeau
 var shape := RectangleShape2D.new()
 var cs := CollisionShape2D.new()
 
@@ -51,6 +53,18 @@ func _physics_process(delta: float) -> void:
 	if dead:
 		velocity.y += GRAVITY * delta
 		position += velocity * delta
+		queue_redraw()
+		return
+	if pole:
+		velocity = Vector2(0, 480)
+		move_and_slide()
+		queue_redraw()
+		return
+	if auto_walk:
+		velocity.x = 260.0
+		facing = 1.0
+		velocity.y = minf(velocity.y + GRAVITY * delta, MAX_FALL)
+		move_and_slide()
 		queue_redraw()
 		return
 	invuln = maxf(0.0, invuln - delta)
@@ -121,8 +135,8 @@ func _draw() -> void:
 	if invuln > 0.0 and int(anim_t * 15.0) % 2 == 0:
 		return
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2(facing * s, s))
-	var run := absf(velocity.x) > 30.0 and is_on_floor()
-	var air := not is_on_floor() and not dead
+	var run := (absf(velocity.x) > 30.0 and is_on_floor()) or auto_walk
+	var air := not is_on_floor() and not dead and not pole
 	var sw := sin(anim_t * 18.0) * 7.0 if run else 0.0
 	var skin := Color("#5A3520")
 	var sky := Color("#0086D6")

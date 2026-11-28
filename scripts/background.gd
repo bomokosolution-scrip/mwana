@@ -1,37 +1,33 @@
 extends Node2D
-## Arrière-plan en parallaxe : ciel, nuages, monuments de la RDC
-## (Gare Centrale, Tour de l'Échangeur, Stade des Martyrs, fleuve Congo
-## avec Brazzaville en face) et drapeaux de la RDC qui flottent au vent.
+## Arrière-plan dessiné dans le monde (sans CanvasLayer ni ParallaxBackground) :
+## ciel, nuages, monuments de la RDC et drapeaux qui flottent.
+## La parallaxe est calculée à la main à partir de la caméra : simple et fiable.
 
 var data: Dictionary = {}
 var ground_y := 768.0
+var sky: SkyArt
+var layers: Array = []   # [Art, facteur de vitesse]
 
 func setup(d: Dictionary, gy: float) -> void:
 	data = d
 	ground_y = gy
 
 func _ready() -> void:
-	var sky_layer := CanvasLayer.new()
-	sky_layer.layer = -110
-	add_child(sky_layer)
-	var sky := Sky.new()
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	z_as_relative = false
+	z_index = -100
+	show_behind_parent = true
+	sky = SkyArt.new()
 	sky.top = Color(String(data["sky_top"]))
 	sky.bottom = Color(String(data["sky_bottom"]))
-	sky_layer.add_child(sky)
-
-	var pb := ParallaxBackground.new()
-	add_child(pb)
+	add_child(sky)
 	var far := Color(String(data["far"]))
 	var near := Color(String(data["near"]))
-	_layer(pb, 0.08, 3200.0, "far", far.lerp(Color(String(data["sky_bottom"])), 0.45))
-	_layer(pb, 0.22, 3200.0, "landmarks", far)
-	_layer(pb, 0.45, 2400.0, "houses", near)
+	_layer(0.08, 3200.0, "far", far.lerp(Color(String(data["sky_bottom"])), 0.45))
+	_layer(0.22, 3200.0, "landmarks", far)
+	_layer(0.45, 2400.0, "houses", near)
 
-func _layer(pb: ParallaxBackground, speed: float, mirror: float, kind: String, col: Color) -> void:
-	var pl := ParallaxLayer.new()
-	pl.motion_scale = Vector2(speed, 0.08)
-	pl.motion_mirroring = Vector2(mirror, 0)
-	pb.add_child(pl)
+func _layer(speed: float, mirror: float, kind: String, col: Color) -> void:
 	var art := Art.new()
 	art.kind = kind
 	art.col = col
@@ -39,34 +35,46 @@ func _layer(pb: ParallaxBackground, speed: float, mirror: float, kind: String, c
 	art.ground_y = ground_y
 	art.items = data.get("landmarks", [])
 	art.river = bool(data.get("river", false))
-	pl.add_child(art)
+	add_child(art)
+	layers.append([art, speed])
+
+func _process(delta: float) -> void:
+	var vp := get_viewport()
+	var ct := vp.get_canvas_transform()
+	var vr := vp.get_visible_rect()
+	var sc := ct.get_scale()
+	var tl := ct.affine_inverse() * vr.position
+	var sz := vr.size / sc
+	sky.view = Rect2(tl, sz)
+	sky.t += delta
+	sky.queue_redraw()
+	for L in layers:
+		var art: Art = L[0]
+		var f: float = L[1]
+		art.position = Vector2(tl.x * (1.0 - f), 0.0)
+		art.set_view(tl.x * f, sz.x)
+		if art.kind == "landmarks":
+			art.t += delta
+			art.queue_redraw()
 
 # ----------------------------------------------------------------------------
-class Sky extends Control:
+class SkyArt extends Node2D:
 	var top := Color.SKY_BLUE
 	var bottom := Color.WHITE
+	var view := Rect2(0, 0, 1280, 720)
 	var t := 0.0
 
-	func _ready() -> void:
-		set_anchors_preset(Control.PRESET_FULL_RECT)
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func _process(delta: float) -> void:
-		t += delta
-		queue_redraw()
-
 	func _draw() -> void:
-		var sz := size
+		var r := view.grow(4.0)
 		var n := 28
 		for i in n:
-			draw_rect(Rect2(0, sz.y * i / n, sz.x, sz.y / n + 1.0), top.lerp(bottom, float(i) / float(n - 1)))
-		var sun := Vector2(sz.x * 0.8, sz.y * 0.26)
+			draw_rect(Rect2(r.position.x, r.position.y + r.size.y * i / n, r.size.x, r.size.y / n + 2.0), top.lerp(bottom, float(i) / float(n - 1)))
+		var sun := r.position + Vector2(r.size.x * 0.8, r.size.y * 0.26)
 		draw_circle(sun, 95.0, Color(1.0, 0.92, 0.65, 0.25))
 		draw_circle(sun, 62.0, Color(1.0, 0.95, 0.75, 0.95))
-		# nuages qui dérivent
 		for k in 5:
-			var cx := fmod(k * 420.0 + t * (10.0 + k * 3.0), sz.x + 400.0) - 200.0
-			var cy := 70.0 + float(k % 3) * 55.0
+			var cx := r.position.x + fmod(k * 420.0 + t * (10.0 + k * 3.0), r.size.x + 400.0) - 200.0
+			var cy := r.position.y + 70.0 + float(k % 3) * 55.0
 			var c := Color(1, 1, 1, 0.75)
 			draw_circle(Vector2(cx, cy), 30.0, c)
 			draw_circle(Vector2(cx + 35, cy - 12), 38.0, c)
@@ -83,23 +91,29 @@ class Art extends Node2D:
 	var river := false
 	var t := 0.0
 	var font: Font
+	var k0 := -999
 
 	func _ready() -> void:
 		font = ThemeDB.fallback_font
 
-	func _process(delta: float) -> void:
-		if kind == "landmarks":
-			t += delta
+	## u = position dans le motif répété, w = largeur visible
+	func set_view(u: float, _w: float) -> void:
+		var k := int(floor(u / width))
+		if k != k0:
+			k0 = k
 			queue_redraw()
 
 	func _draw() -> void:
-		match kind:
-			"far":
-				_far()
-			"landmarks":
-				_landmarks()
-			"houses":
-				_houses()
+		for k in [k0, k0 + 1]:
+			draw_set_transform(Vector2(float(k) * width, 0.0), 0.0, Vector2.ONE)
+			match kind:
+				"far":
+					_far()
+				"landmarks":
+					_landmarks()
+				"houses":
+					_houses()
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# ---------- silhouette lointaine
 	func _far() -> void:
